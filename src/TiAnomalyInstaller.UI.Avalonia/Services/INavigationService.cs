@@ -19,18 +19,18 @@ namespace TiAnomalyInstaller.UI.Avalonia.Services;
 
 public interface INavigationService
 {
-    void Setup(Frame frame);
+    void Setup(FAFrame frame);
     Task RouteTo(Enums.PageType page);
 }
 
 public class NavigationService(
-    INavigationPageFactory factory,
+    IFANavigationPageFactory factory,
     ILogger<NavigationService> logger
 ): INavigationService {
-    private Frame? _frame;
+    private FAFrame? _frame;
     private Enums.PageType? _currentPage;
     
-    public void Setup(Frame frame)
+    public void Setup(FAFrame frame)
     {
         if (logger.IsEnabled(LogLevel.Information))
             logger.LogInformation("Setup Frame on NavigationService");
@@ -54,7 +54,7 @@ public class NavigationService(
     }
 }
 
-public class NavigationPageFactory(IServiceProvider provider): INavigationPageFactory
+public class NavigationPageFactory(IServiceProvider provider): IFANavigationPageFactory
 {
     public Control GetPage(Type srcType)
     {

@@ -26,7 +26,6 @@ public partial class MainWindowViewModel(
     IStorageService storageService,
     IConfigService configService,
     IHashCheckerService hashCheckerService,
-    IInternetAvailabilityService internetAvailabilityService,
     HttpClient client,
     ILogger<MainWindowViewModel> logger
 ): ObservableObject, ILoadable {

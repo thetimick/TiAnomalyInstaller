@@ -73,7 +73,7 @@ public static partial class Program
         collection.AddSingleton<IUrlProvider, UrlProvider>();
         
         // UI
-        collection.AddSingleton<INavigationPageFactory, NavigationPageFactory>();
+        collection.AddSingleton<IFANavigationPageFactory, NavigationPageFactory>();
         collection.AddSingleton<INavigationService, NavigationService>();
         collection.AddSingleton<IDialogService, DialogService>();
         

@@ -27,7 +27,7 @@
             VerticalAlignment="Center"
             Spacing="8">
 
-            <TextBox Text="{Binding Url, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" Watermark="Ссылка на конфиг">
+            <TextBox PlaceholderText="Ссылка на конфиг" Text="{Binding Url, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}">
                 <TextBox.InnerLeftContent>
                     <icons:SymbolIcon
                         Margin="10,0,0,0"

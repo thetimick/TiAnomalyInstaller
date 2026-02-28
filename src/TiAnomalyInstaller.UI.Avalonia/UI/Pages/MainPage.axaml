@@ -164,7 +164,7 @@
                     </TextBlock>
                 </Viewbox>
 
-                <fluent:ProgressRing
+                <fluent:FAProgressRing
                     Grid.Row="0"
                     Grid.RowSpan="3"
                     IsVisible="{Binding ViewModelType, Converter={StaticResource ViewStateTypeToBoolConverter}, ConverterParameter={x:Static converters:ViewStateTypeToBoolConverter+ConverterType.Invert}}" />

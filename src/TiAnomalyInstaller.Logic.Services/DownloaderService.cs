@@ -36,7 +36,7 @@ public partial class DownloaderService: IDownloaderService
         new DownloadConfiguration {
             ChunkCount = 8,
             ParallelDownload = true,
-            Timeout = 5000
+            HttpClientTimeout = 5000
         }
     );
 

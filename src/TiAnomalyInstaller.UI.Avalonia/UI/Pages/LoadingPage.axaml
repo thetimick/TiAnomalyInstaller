@@ -20,6 +20,6 @@
             </Border.Effect>
         </Border>
 
-        <fluent:ProgressRing />
+        <fluent:FAProgressRing />
     </Panel>
 </UserControl>
