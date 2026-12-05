@@ -5,6 +5,7 @@
 // Created by the_timick on 08.01.2026.
 // ⠀
 
+using System.Collections.ObjectModel;
 using Microsoft.Extensions.Logging;
 
 namespace TiAnomalyInstaller.Logic.Services;
@@ -22,103 +23,141 @@ public interface IWatcherService : IDisposable
 
 public sealed class WatcherService(ILogger<WatcherService> logger) : IWatcherService
 {
-    private FileSystemWatcher? _watcher;
-    private readonly Dictionary<string, bool> _folderStates =
-        new(StringComparer.OrdinalIgnoreCase);
+    private readonly Lock _stateLock = new();
+    private volatile FileSystemWatcher? _watcher;
+    private Dictionary<string, bool> _folderStates = new(StringComparer.OrdinalIgnoreCase);
 
-    public IReadOnlyDictionary<string, bool> FolderStates => _folderStates;
+    public IReadOnlyDictionary<string, bool> FolderStates
+    {
+        get
+        {
+            lock (_stateLock)
+                return new ReadOnlyDictionary<string, bool>(new Dictionary<string, bool>(_folderStates, _folderStates.Comparer));
+        }
+    }
 
     public event EventHandler<string>? FolderAppeared;
     public event EventHandler<string>? FolderDisappeared;
 
     public void Start(string parentPath, params string[] folderNames)
     {
-        if (_watcher != null)
-            return;
-
-        if (!Directory.Exists(parentPath))
-            throw new DirectoryNotFoundException(parentPath);
-
-        if (folderNames == null || folderNames.Length == 0)
-            throw new ArgumentException("Folder list is empty", nameof(folderNames));
-
-        _folderStates.Clear();
-
-        foreach (var folder in folderNames.Distinct(StringComparer.OrdinalIgnoreCase))
+        lock (_stateLock)
         {
-            var fullPath = Path.Combine(parentPath, folder);
-            _folderStates[folder] = Directory.Exists(fullPath);
+            if (_watcher is not null)
+                return;
+
+            if (!Directory.Exists(parentPath))
+                throw new DirectoryNotFoundException(parentPath);
+
+            if (folderNames is null || folderNames.Length == 0)
+                throw new ArgumentException("Folder list is empty", nameof(folderNames));
+
+            var watcher = new FileSystemWatcher(Path.GetFullPath(parentPath))
+            {
+                NotifyFilter = NotifyFilters.DirectoryName,
+                IncludeSubdirectories = false
+            };
+            watcher.Created += OnFolderChanged;
+            watcher.Deleted += OnFolderChanged;
+            watcher.Renamed += OnFolderChanged;
+            watcher.Error += OnError;
+            _watcher = watcher;
+
+            try
+            {
+                watcher.EnableRaisingEvents = true;
+                _folderStates = folderNames
+                    .Distinct(StringComparer.OrdinalIgnoreCase)
+                    .ToDictionary(name => name, name => FolderExists(watcher, name), StringComparer.OrdinalIgnoreCase);
+            }
+            catch
+            {
+                _watcher = null;
+                watcher.Dispose();
+                throw;
+            }
         }
-
-        _watcher = new FileSystemWatcher(parentPath)
-        {
-            NotifyFilter = NotifyFilters.DirectoryName,
-            IncludeSubdirectories = false,
-            EnableRaisingEvents = true
-        };
-
-        _watcher.Created += OnCreated;
-        _watcher.Deleted += OnDeleted;
-        _watcher.Renamed += OnRenamed;
     }
-    
+
     public void Stop()
     {
-        if (_watcher == null)
-            return;
-
-        _watcher.EnableRaisingEvents = false;
-        _watcher.Created -= OnCreated;
-        _watcher.Deleted -= OnDeleted;
-        _watcher.Renamed -= OnRenamed;
-        _watcher.Dispose();
-        _watcher = null;
-    }
-
-    private void OnCreated(object sender, FileSystemEventArgs e)
-    {
-        if (logger.IsEnabled(LogLevel.Information))
-            logger.LogInformation("OnCreated {path}", e.FullPath);
-        
-        var folderName = Path.GetFileName(e.FullPath);
-        if (_folderStates.TryGetValue(folderName, out var state) && state)
-            return;
-        _folderStates[folderName] = true;
-        FolderAppeared?.Invoke(this, folderName);
-    }
-
-    private void OnDeleted(object sender, FileSystemEventArgs e)
-    {
-        if (logger.IsEnabled(LogLevel.Information))
-            logger.LogInformation("OnDeleted {path}", e.FullPath);
-        
-        var folderName = Path.GetFileName(e.FullPath);
-        if (_folderStates.TryGetValue(folderName, out var state) && !state)
-            return;
-        _folderStates[folderName] = false;
-        FolderDisappeared?.Invoke(this, folderName);
-    }
-    
-    private void OnRenamed(object sender, RenamedEventArgs e)
-    {
-        if (logger.IsEnabled(LogLevel.Information))
-            logger.LogInformation("OnRenamed {Old} => {New}", e.OldFullPath, e.FullPath);
-        
-        var oldFolderName = Path.GetFileName(e.OldFullPath);
-        var newFolderName = Path.GetFileName(e.FullPath);
-        
-        if (_folderStates.TryGetValue(oldFolderName, out _))
+        FileSystemWatcher? watcher;
+        lock (_stateLock)
         {
-            _folderStates[oldFolderName] = false;
-            FolderDisappeared?.Invoke(this, oldFolderName);
-            return;
+            watcher = _watcher;
+            _watcher = null;
         }
-        
-        // ReSharper disable once InvertIf
-        if (_folderStates.TryGetValue(newFolderName, out _))
+
+        if (watcher is null)
+            return;
+
+        watcher.Created -= OnFolderChanged;
+        watcher.Deleted -= OnFolderChanged;
+        watcher.Renamed -= OnFolderChanged;
+        watcher.Error -= OnError;
+        watcher.Dispose();
+    }
+
+    private void OnFolderChanged(object sender, FileSystemEventArgs e)
+    {
+        var changes = new List<(string Name, bool Exists)>();
+        lock (_stateLock)
         {
-            _folderStates[newFolderName] = true;
-            FolderAppeared?.Invoke(this, newFolderName);
+            if (!ReferenceEquals(sender, _watcher))
+                return;
+
+            if (e is RenamedEventArgs rename && !StringComparer.OrdinalIgnoreCase.Equals(rename.OldName, rename.Name))
+                UpdateFolderState(rename.OldName, false, changes);
+
+            UpdateFolderState(e.Name, e.ChangeType != WatcherChangeTypes.Deleted, changes);
+        }
+
+        PublishChanges(sender, changes);
+    }
+
+    private void OnError(object sender, ErrorEventArgs e)
+    {
+        var changes = new List<(string Name, bool Exists)>();
+        lock (_stateLock)
+        {
+            if (_watcher is not { } watcher || !ReferenceEquals(sender, watcher))
+                return;
+
+            foreach (var name in _folderStates.Keys)
+                UpdateFolderState(name, FolderExists(watcher, name), changes);
+        }
+
+        logger.LogWarning(e.GetException(), "Unable to watch installation folders. Rescanned their current state.");
+        PublishChanges(sender, changes);
+    }
+
+    private static bool FolderExists(FileSystemWatcher watcher, string name) =>
+        Directory.Exists(Path.Combine(watcher.Path, name));
+
+    private void UpdateFolderState(string? name, bool exists, List<(string Name, bool Exists)> changes)
+    {
+        if (name is null || !_folderStates.TryGetValue(name, out var previous) || previous == exists)
+            return;
+
+        _folderStates[name] = exists;
+        changes.Add((name, exists));
+    }
+
+    private void PublishChanges(object sender, List<(string Name, bool Exists)> changes)
+    {
+        foreach (var (name, exists) in changes)
+        {
+            var handlers = exists ? FolderAppeared : FolderDisappeared;
+            if (handlers is null)
+                continue;
+
+            foreach (EventHandler<string> handler in handlers.GetInvocationList())
+            {
+                if (!ReferenceEquals(sender, _watcher))
+                    return;
+
+                handler(this, name);
+            }
         }
     }
 

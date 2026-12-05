@@ -1,27 +1,30 @@
-﻿// ⠀
+// ⠀
 // InitPageViewModel.cs
 // TiAnomalyInstaller.UI.Avalonia
 // 
 // Created by the_timick on 01.02.2026.
 // ⠀
 
+using System;
+using System.Threading;
 using System.Threading.Tasks;
+using Avalonia;
+using Avalonia.Controls.ApplicationLifetimes;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
-using TiAnomalyInstaller.Logic.Services;
-using TiAnomalyInstaller.UI.Avalonia.Components;
-using TiAnomalyInstaller.UI.Avalonia.Components.Interfaces;
+using Microsoft.Extensions.Logging;
+using TiAnomalyInstaller.AppConstants.Localization;
 using TiAnomalyInstaller.UI.Avalonia.Extensions;
 using TiAnomalyInstaller.UI.Avalonia.Services;
 
 namespace TiAnomalyInstaller.UI.Avalonia.ViewModels.Pages;
 
 public partial class InitPageViewModel(
-    INavigationService navigationService,
-    IDialogService dialogService,
-    IStorageService storageService,
-    IConfigService configService
-): ObservableObject, ILoadable {
+    IProfileActivationService profileActivationService,
+    ILogger<InitPageViewModel> logger
+): ObservableObject {
+    private bool _stopping;
+
     // ────────────────────────────────────────────────
     // Props
     // ────────────────────────────────────────────────
@@ -29,16 +32,39 @@ public partial class InitPageViewModel(
     [ObservableProperty]
     [NotifyCanExecuteChangedFor(nameof(TapOnNextButtonCommand))]
     public partial string Url { get; set; } = string.Empty;
-    
-    private bool IsNextButtonEnabled => Url.IsValidUrl();
 
-    // ────────────────────────────────────────────────
-    // Methods
-    // ────────────────────────────────────────────────'
+    [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(TapOnNextButtonCommand))]
+    public partial bool IsBusy { get; private set; }
 
-    public Task LoadContentAsync()
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasError))]
+    public partial string? ErrorMessage { get; private set; }
+
+    public bool HasError => ErrorMessage is not null;
+    public string UrlPlaceholder => Strings.init_profile_url_placeholder;
+    public string SaveButtonText => Strings.init_button_save;
+    public string LoadingMessage => Strings.init_profile_loading;
+
+    private bool IsNextButtonEnabled => !_stopping && !IsBusy && Url.IsValidUrl();
+
+
+    partial void OnUrlChanged(string value) => ErrorMessage = null;
+
+    internal void ShowStartupError(string url)
     {
-        return Task.CompletedTask;
+        Url = url;
+        ErrorMessage = Strings.init_profile_activation_error;
+    }
+
+    internal async Task StopAsync()
+    {
+        _stopping = true;
+        var command = TapOnNextButtonCommand;
+        command.NotifyCanExecuteChanged();
+        command.Cancel();
+        if (command.ExecutionTask is { } operation)
+            await operation;
     }
 }
 
@@ -49,24 +75,37 @@ public partial class InitPageViewModel(
 public partial class InitPageViewModel
 {
     [RelayCommand(CanExecute = nameof(IsNextButtonEnabled))]
-    private async Task TapOnNextButton()
+    private async Task TapOnNextButton(CancellationToken token)
     {
+        if (!IsNextButtonEnabled)
+            return;
+
+        var url = Url;
+        IsBusy = true;
+        ErrorMessage = null;
         try
         {
-            await configService.ObtainRemoteConfigAsync(Url, true);
-            storageService.Set(StorageServiceKey.ProfileUrl, Url);
-            
-            await navigationService.RouteTo(Enums.PageType.Main);
+            await profileActivationService.ActivateAsync(url, token);
         }
-        catch
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
         {
-            await dialogService.ShowErrorAsync("Произошла ошибка при получении конфига.\nСкорее всего, вы указали неверную ссылку.");
+        }
+        catch (Exception ex)
+        {
+            logger.LogError(ex, "Unable to activate the profile");
+            if (!_stopping && !token.IsCancellationRequested)
+                ErrorMessage = Strings.init_profile_activation_error;
+        }
+        finally
+        {
+            if (!_stopping)
+                IsBusy = false;
         }
     }
     
     [RelayCommand]
     private void TapOnExitButton()
     {
-        Program.GetLifetime()?.TryShutdown();
+        (Application.Current?.ApplicationLifetime as IClassicDesktopStyleApplicationLifetime)?.TryShutdown();
     }
 }

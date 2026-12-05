@@ -1,4 +1,4 @@
-﻿// ⠀
+// ⠀
 // InstallOrchestrator.cs
 // TiAnomalyInstaller.Logic.Orchestrators
 // 
@@ -9,14 +9,15 @@ using System.Globalization;
 using Humanizer;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
-using TiAnomalyInstaller.AppConstants;
 using TiAnomalyInstaller.AppConstants.Localization;
 using TiAnomalyInstaller.Logic.Orchestrators.Components;
+using TiAnomalyInstaller.Logic.Orchestrators.Planning;
 using TiAnomalyInstaller.Logic.Orchestrators.Entities;
 using TiAnomalyInstaller.Logic.Services;
 using TiAnomalyInstaller.Logic.Services.Entities;
+using TiAnomalyInstaller.Logic.Services.Paths;
 using TiAnomalyInstaller.Logic.Services.Services.SevenZip;
-using Version = SemanticVersioning.Version;
+
 
 namespace TiAnomalyInstaller.Logic.Orchestrators;
 
@@ -30,62 +31,111 @@ public partial class InstallOrchestrator(
     IOrganizerService organizerService,
     ITransferService transferService,
     ILogger<InstallOrchestrator> logger,
-    IServiceProvider provider
+    IServiceProvider provider,
+    IInstallationPaths paths,
+    IInstallationPathPolicy pathPolicy,
+    IInstallationPlanner planner,
+    IInstallationStateReader stateReader,
+    IRequiredSpaceEstimator spaceEstimator,
+    IDiskSpaceProvider diskSpace
 ): IInstallOrchestrator
 {
     public event EventHandler<InstallEventArgs>? Handler;
     
     public async Task StartAsync(CancellationToken token = default)
     {
+        token.ThrowIfCancellationRequested();
         // Достаем параметры
         var url = storageService.GetString(StorageServiceKey.ProfileUrl) ?? "";
-        var config = await configService.ObtainRemoteConfigAsync(url, false);
+        var config = await configService.ObtainRemoteConfigAsync(url, false, token);
 
         // Первоначальные проверки
-        Initial(config);
+        var plan = planner.Build(config, stateReader.Read());
 
         // Загружаем архивы и распаковываем
 
-        var archives = GetArchives(config);
+        var archives = plan.Archives;
         if (archives.Count == 0)
         {
             logger.LogInformation("Archives is empty");
             return;
         }
-        
-        await Parallel.ForEachAsync(
-            archives, 
-            new ParallelOptions {
-                MaxDegreeOfParallelism = 4, 
-                CancellationToken = token
-            },
-            async (archive, cts) => {
-                await DownloadArchiveAsync(archive, cts);
-                await UnpackArchiveAsync(archive, cts);
-                Handler?.Invoke(this, new InstallEventArgs {
-                    Type = InstallEventArgs.InstallType.Complete,
-                    Identifier = archive.Checksum.Value,
-                    IsCompleted = true
-                });
-            }
-        );
-        
-        // Объединяем директории
-        
+
+        if (archives.Select(a => a.FileName).Distinct(StringComparer.OrdinalIgnoreCase).Count() != archives.Count)
+            throw new InvalidDataException("Duplicate archive file names.");
+        var runDirectory = Path.Combine(paths.Staging, Guid.NewGuid().ToString("N"));
+        var prepared = archives.Select((archive, index) => new PreparedArchive(
+            index.ToString(CultureInfo.InvariantCulture), archive, pathPolicy.ResolveArchiveFile(archive.FileName),
+            Path.Combine(runDirectory, index.ToString(CultureInfo.InvariantCulture)))).ToList();
+        foreach (var item in prepared)
+            pathPolicy.ResolveDestination(item.Archive.ExtractToFolder);
+
+        var verified = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var item in prepared)
+        {
+            token.ThrowIfCancellationRequested();
+            if (File.Exists(item.DownloadPath) && await hashCheckerService.OnFileAsync(item.DownloadPath, item.Archive.Checksum.Value, token))
+                verified.Add(item.Archive.FileName);
+        }
+        var required = spaceEstimator.Estimate(plan, config, verified);
         Handler?.Invoke(this, new InstallEventArgs {
-            Type = InstallEventArgs.InstallType.Merge,
-            Identifier = "0",
-            Title = Strings.mw_progress_title_finalization,
-            IsIndeterminate = true
+            Type = InstallEventArgs.InstallType.Merge, Identifier = "space",
+            Title = string.Format(CultureInfo.CurrentCulture,
+                config.SchemaVersion == "1.0" ? Strings.mw_progress_title_space_legacy : Strings.mw_progress_title_space_exact,
+                new ByteSize(required)), IsIndeterminate = true
         });
-        
-        await MergeAllContentAsync(archives, token);
-        
+        if (diskSpace.GetAvailableBytes(paths.Root) < required) throw new FreeSpaceIsNotAvailableException();
+        try
+        {
+            await Parallel.ForEachAsync(prepared,
+                new ParallelOptions { MaxDegreeOfParallelism = 4, CancellationToken = token },
+                async (item, cancellation) => {
+                    await DownloadArchiveAsync(item, verified.Contains(item.Archive.FileName), cancellation);
+                });
+            await Parallel.ForEachAsync(prepared,
+                new ParallelOptions { MaxDegreeOfParallelism = 4, CancellationToken = token },
+                async (item, cancellation) => {
+                    await UnpackArchiveAsync(item, cancellation);
+                    Handler?.Invoke(this, new InstallEventArgs {
+                        Type = InstallEventArgs.InstallType.Complete, Identifier = item.Id, IsCompleted = true
+                    });
+                });
+            token.ThrowIfCancellationRequested();
+            Handler?.Invoke(this, new InstallEventArgs {
+                Type = InstallEventArgs.InstallType.Merge, Identifier = "merge",
+                Title = Strings.mw_progress_title_finalization, IsIndeterminate = true
+            });
+            storageService.ApplyAndSave(new Dictionary<StorageServiceKey, object?> { [StorageServiceKey.InstallationIncomplete] = true });
+            foreach (var item in prepared)
+            {
+                token.ThrowIfCancellationRequested();
+                pathPolicy.EnsureTreeContained(paths.Staging, item.StagingPath);
+                var destination = pathPolicy.ResolveDestination(item.Archive.ExtractToFolder);
+                await transferService.MoveDirectory(item.StagingPath, destination, token);
+            }
+        }
+        finally
+        {
+            try
+            {
+                pathPolicy.EnsureTreeContained(paths.Staging, runDirectory);
+                if (Directory.Exists(runDirectory)) Directory.Delete(runDirectory, recursive: true);
+            }
+            catch (Exception ex) { logger.LogWarning(ex, "Could not remove run staging {Directory}", runDirectory); }
+        }
         // Правим конфиг MO2
         await organizerService.ConfigureAsync(config.Metadata.Profile, token);
+        var result = stateReader.Read();
+        if (!result.HasVanilla || !result.HasOrganizer || !result.HasOrganizerExecutable)
+            throw new InvalidDataException("The installation is incomplete: required game files or Mod Organizer are missing.");
         
         // Правим версию в локальном конфиге
-        storageService.Set(StorageServiceKey.Version, config.Metadata.LatestVersion);
+        token.ThrowIfCancellationRequested();
+        storageService.ApplyAndSave(new Dictionary<StorageServiceKey, object?> {
+            [StorageServiceKey.Version] = plan.TargetVersion,
+            [StorageServiceKey.InstalledProfileUrl] = url,
+            [StorageServiceKey.InstallationIncomplete] = null
+        });
     }
 }
 
@@ -93,86 +143,38 @@ public partial class InstallOrchestrator(
 
 public partial class InstallOrchestrator
 {
-    private List<RemoteConfigEntity.ArchiveItemEntity> GetArchives(RemoteConfigEntity config)
+    private async Task DownloadArchiveAsync(PreparedArchive item, bool verified, CancellationToken token)
     {
-        var rawCurrentVersion = storageService.GetString(StorageServiceKey.Version);
-        var rawLatestVersion = config.Archives.Version;
-        
-        if (!Version.TryParse(rawLatestVersion, out var latestVersion))
-        {
-            logger.LogInformation("Some error in the config");
-            return [];
-        }
+        var archive = item.Archive;
+        var fileName = pathPolicy.ResolveArchiveFile(archive.FileName);
 
-        if (!Version.TryParse(rawCurrentVersion, out var currentVersion))
-        {
-            logger.LogInformation("Clean installation");
-            return config.Archives.Install.Concat(config.Archives.Patch).ToList();
-        }
-
-        if (currentVersion == latestVersion)
-        {
-            logger.LogInformation("Versions are equal — exiting, but... how did we even get here?");
-            return [];
-        }
-        
-        var install = config.Archives.Install
-            .Where(entity => {
-                if (!Version.TryParse(entity.Version, out var version))
-                    return false;
-                return version > currentVersion;
-            })
-            .ToList();
-        
-        var patch = config.Archives.Patch
-            .Where(entity => {
-                if (!Version.TryParse(entity.Patch?.FromVersion, out var fromVersion))
-                    return false;
-                return fromVersion >= currentVersion;
-            })
-            .ToList();
-        
-        if (logger.IsEnabled(LogLevel.Information))
-            logger.LogInformation("Install Archives count is {installCount} / Patch Archives count is {patchCount}", install.Count, patch.Count);
-        
-        return install
-            .Concat(patch)
-            .ToList();
-    } 
-    
-    private async Task DownloadArchiveAsync(RemoteConfigEntity.ArchiveItemEntity archive, CancellationToken token)
-    {
-        var fileName = Path.Combine(Constants.StorageDownloadFolder, archive.FileName);
-        
-        if (await InternalHashCheckAsync())
-            return;
-
-        var service = provider.GetRequiredService<IDownloaderService>();
+        token.ThrowIfCancellationRequested();
+        pathPolicy.EnsureContained(paths.Downloads, fileName);
+        if (verified) return;
+        if (File.Exists(fileName)) File.Delete(fileName);
+        using var scope = provider.CreateScope();
+        var service = scope.ServiceProvider.GetRequiredService<IDownloaderService>();
         service.Handler = new Progress<DownloaderProgressEntity>(InternalHandler);
-        await service.DownloadFileAsync(archive.Url, fileName, token);
+        pathPolicy.EnsureContained(paths.Downloads, fileName);
+        try
+        {
+            await service.DownloadFileAsync(archive.Url, fileName, token);
+        }
+        finally
+        {
+            service.Handler = null;
+        }
+        token.ThrowIfCancellationRequested();
+        if (!await hashCheckerService.OnFileAsync(fileName, archive.Checksum.Value, token))
+        {
+            pathPolicy.EnsureContained(paths.Downloads, fileName);
+            var error = new InvalidDataException($"Checksum mismatch: {archive.FileName}");
+            try { File.Delete(fileName); }
+            catch (Exception ex) { logger.LogWarning(ex, "Could not remove invalid archive {File}", fileName); }
+            throw error;
+        }
         
         return;
-        
-        async Task<bool> InternalHashCheckAsync()
-        {
-            if (!File.Exists(fileName)) 
-                return false;
-            
-            Handler?.Invoke(this, new InstallEventArgs {
-                Type = InstallEventArgs.InstallType.Hash,
-                Identifier = archive.Checksum.Value,
-                Title = string.Format(Strings.mw_progress_title_hash, Path.GetFileName(fileName)), 
-                IsIndeterminate = true
-            });
-            
-            // Хеш совпадает, файл загружать не нужно
-            if (await hashCheckerService.OnFileAsync(fileName, archive.Checksum.Value, token))
-                return true;
-                
-            File.Delete(fileName);
-
-            return false;
-        }
         
         void InternalHandler(DownloaderProgressEntity entity)
         {
@@ -187,28 +189,30 @@ public partial class InstallOrchestrator
             
             Handler?.Invoke(this, new InstallEventArgs {
                 Type = InstallEventArgs.InstallType.Download,
-                Identifier = archive.Checksum.Value,
+                Identifier = item.Id,
                 Title = string.Format(Strings.mw_progress_title_download, archive.FileName, $"{entity.ProgressPercentage:F}", received, total, speed, etaAsString),
                 Value = entity.ProgressPercentage
             });
         }
     }
     
-    private async Task UnpackArchiveAsync(RemoteConfigEntity.ArchiveItemEntity archive, CancellationToken token)
+    private async Task UnpackArchiveAsync(PreparedArchive item, CancellationToken token)
     {
-        var fileName = Path.Combine(Constants.StorageDownloadFolder, archive.FileName);
-        var directory = Path.Combine(Constants.StorageDownloadFolder, Path.GetFileNameWithoutExtension(archive.FileName));
+        var archive = item.Archive;
+        var fileName = pathPolicy.ResolveArchiveFile(archive.FileName);
+        var directory = item.StagingPath;
         
         if (!File.Exists(fileName))
             throw new FileNotFoundException(fileName);
         
+        pathPolicy.EnsureTreeContained(paths.Staging, directory);
         await sevenZipService.ToFolderAsync(
             fileName, 
             directory,
             new Progress<byte>(value => {
                 Handler?.Invoke(this, new InstallEventArgs {
                     Type = InstallEventArgs.InstallType.Unpack,
-                    Identifier = archive.Checksum.Value,
+                    Identifier = item.Id,
                     Title = string.Format(Strings.mw_progress_title_unpack, archive.FileName, value),
                     Value = value
                 });
@@ -217,35 +221,10 @@ public partial class InstallOrchestrator
         );
     }
 
-    private async Task MergeAllContentAsync(List<RemoteConfigEntity.ArchiveItemEntity> archives, CancellationToken token)
-    {
-        foreach (var archive in archives)
-        {
-            var sourceDirectory = Path.Combine(Constants.StorageDownloadFolder, Path.GetFileNameWithoutExtension(archive.FileName));
-            if (!Directory.Exists(sourceDirectory)) 
-                continue;
-            var destDirectory = Path.Combine(Constants.CurrentDirectory, archive.ExtractToFolder);
-            await transferService.MoveDirectory(sourceDirectory, destDirectory, token);
-        }
-    }
+
 }
 
-// Private Methods (Static)
-
-public partial class InstallOrchestrator
-{
-    private static void Initial(RemoteConfigEntity config)
-    {
-        if (FreeSpaceIsNotAvailable(config))
-            throw new FreeSpaceIsNotAvailableException();
-    }
-    
-    private static bool FreeSpaceIsNotAvailable(RemoteConfigEntity config)
-    {
-        var disk = new DriveInfo(Constants.CurrentDirectory);
-        return disk.AvailableFreeSpace <= config.Size.DownloadBytes + config.Size.InstallBytes;
-    }
-}
+// Private Methods
 
 // Private Methods (Logger)
 

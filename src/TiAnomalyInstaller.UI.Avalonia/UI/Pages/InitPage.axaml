@@ -4,6 +4,7 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
     xmlns:icons="clr-namespace:FluentIcons.Avalonia;assembly=FluentIcons.Avalonia"
+    xmlns:loc="clr-namespace:TiAnomalyInstaller.AppConstants.Localization;assembly=TiAnomalyInstaller.AppConstants"
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
     xmlns:vm="clr-namespace:TiAnomalyInstaller.UI.Avalonia.ViewModels.Pages"
     d:DesignHeight="800"
@@ -27,7 +28,10 @@
             VerticalAlignment="Center"
             Spacing="8">
 
-            <TextBox Text="{Binding Url, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" Watermark="Ссылка на конфиг">
+            <TextBox
+                IsEnabled="{Binding !IsBusy}"
+                PlaceholderText="{Binding UrlPlaceholder}"
+                Text="{Binding Url, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}">
                 <TextBox.InnerLeftContent>
                     <icons:SymbolIcon
                         Margin="10,0,0,0"
@@ -35,6 +39,16 @@
                         Symbol="Link" />
                 </TextBox.InnerLeftContent>
             </TextBox>
+
+            <TextBlock
+                IsVisible="{Binding IsBusy}"
+                Text="{Binding LoadingMessage}" />
+
+            <TextBlock
+                Foreground="LightCoral"
+                IsVisible="{Binding HasError}"
+                Text="{Binding ErrorMessage}"
+                TextWrapping="Wrap" />
 
             <StackPanel
                 HorizontalAlignment="Right"
@@ -44,14 +58,14 @@
                 <Button Command="{Binding TapOnNextButtonCommand}">
                     <StackPanel Orientation="Horizontal" Spacing="8">
                         <icons:SymbolIcon FontSize="14" Symbol="Save" />
-                        <TextBlock Text="Сохранить" />
+                        <TextBlock Text="{Binding SaveButtonText}" />
                     </StackPanel>
                 </Button>
 
                 <Button Command="{Binding TapOnExitButtonCommand}">
                     <StackPanel Orientation="Horizontal" Spacing="8">
                         <icons:SymbolIcon FontSize="14" Symbol="ArrowExit" />
-                        <TextBlock Text="Выход" />
+                        <TextBlock Text="{x:Static loc:Strings.mw_button_exit}" />
                     </StackPanel>
                 </Button>
             </StackPanel>

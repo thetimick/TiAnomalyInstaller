@@ -1,40 +1,99 @@
-﻿// ⠀
+// ⠀
 // OrganizerService.cs
 // TiAnomalyInstaller.Logic.Services
 // 
 // Created by the_timick on 09.01.2026.
 // ⠀
 
-using TiAnomalyInstaller.AppConstants;
+using TiAnomalyInstaller.Logic.Services.Paths;
 
 namespace TiAnomalyInstaller.Logic.Services;
 
 public interface IOrganizerService
 {
     public Task ConfigureAsync(string profile, CancellationToken token);
+
 }
 
-public sealed partial class OrganizerService: IOrganizerService
+public sealed partial class OrganizerService(
+    IInstallationPaths paths,
+    IInstallationPathPolicy pathPolicy,
+    TiAnomalyInstaller.Logic.Services.IO.IAtomicFileWriter writer
+): IOrganizerService
 {
     public async Task ConfigureAsync(string profile, CancellationToken token)
     {
-        var fileName = Constants.Files.MO2.ConfigFileName;
-        
-        if (File.Exists(fileName))
-            File.Delete(fileName);
-        
-        var content = ConfigTemplate
+        token.ThrowIfCancellationRequested();
+        var fileName = paths.OrganizerConfig;
+        pathPolicy.EnsureContained(paths.Organizer, fileName);
+        var template = ConfigTemplate
             .Replace("<profile>", profile)
-            .Replace("<template-vanilla>", Constants.VanillaFolderName.Replace(@"\", @"\\"))
-            .Replace("<binary-template-vanilla>", Constants.VanillaFolderName.Replace(@"\", "/"))
-            .Replace("<binary-template-organizer>", Constants.OrganizerFolderName.Replace(@"\", "/"));
-        
-        await File.WriteAllTextAsync(fileName, content, token);
+            .Replace("<template-vanilla>", paths.Vanilla.Replace(@"\", @"\\"))
+            .Replace("<binary-template-vanilla>", paths.Vanilla.Replace(@"\", "/"))
+            .Replace("<binary-template-organizer>", paths.Organizer.Replace(@"\", "/"));
+        var content = File.Exists(fileName)
+            ? MergeExisting(await File.ReadAllTextAsync(fileName, token), template)
+            : template;
+        pathPolicy.EnsureContained(paths.Organizer, fileName);
+        await writer.WriteAsync(fileName, content, token);
     }
 }
 
 public partial class OrganizerService
 {
+    private static string MergeExisting(string existing, string template)
+    {
+        var newline = existing.Contains("\r\n", StringComparison.Ordinal) ? "\r\n" : "\n";
+        var lines = existing.Replace("\r\n", "\n").Split('\n').ToList();
+        var defaults = ReadValues(template);
+        var values = ReadValues(existing);
+        foreach (var value in defaults.Where(pair => pair.Key.Section == "[General]"))
+        {
+            if (value.Key.Key == "gamePath" || !values.ContainsKey(value.Key))
+                SetValue(lines, value.Key.Section, value.Key.Key, value.Value);
+        }
+        var templateTitles = defaults.Where(pair => pair.Key.Section == "[customExecutables]" && pair.Key.Key.EndsWith("\\title", StringComparison.Ordinal))
+            .ToDictionary(pair => pair.Value, pair => pair.Key.Key[..pair.Key.Key.IndexOf('\\')]);
+        foreach (var title in values.Where(pair => pair.Key.Section == "[customExecutables]" && pair.Key.Key.EndsWith("\\title", StringComparison.Ordinal)))
+        {
+            if (!templateTitles.TryGetValue(title.Value, out var templateIndex)) continue;
+            var actualIndex = title.Key.Key[..title.Key.Key.IndexOf('\\')];
+            foreach (var suffix in new[] { "\\binary", "\\workingDirectory" })
+                SetValue(lines, "[customExecutables]", actualIndex + suffix, defaults[("[customExecutables]", templateIndex + suffix)]);
+        }
+        if (!lines.Any(line => line.Trim() == "[customExecutables]"))
+            foreach (var value in defaults.Where(pair => pair.Key.Section == "[customExecutables]"))
+                SetValue(lines, value.Key.Section, value.Key.Key, value.Value);
+        return string.Join(newline, lines);
+    }
+
+    private static Dictionary<(string Section, string Key), string> ReadValues(string content)
+    {
+        var result = new Dictionary<(string Section, string Key), string>();
+        var section = "";
+        foreach (var line in content.Replace("\r\n", "\n").Split('\n'))
+        {
+            if (line.TrimStart().StartsWith(';') || line.TrimStart().StartsWith('#')) continue;
+            if (line.Trim().StartsWith('[')) { section = line.Trim(); continue; }
+            var split = line.IndexOf('=');
+            if (split > 0) result[(section, line[..split].Trim())] = line[(split + 1)..];
+        }
+        return result;
+    }
+
+    private static void SetValue(List<string> lines, string section, string key, string value)
+    {
+        var header = lines.FindIndex(line => line.Trim() == section);
+        if (header < 0) { lines.Add(section); lines.Add(key + "=" + value); return; }
+        var end = header + 1;
+        while (end < lines.Count && !lines[end].TrimStart().StartsWith('['))
+        {
+            var split = lines[end].IndexOf('=');
+            if (split > 0 && lines[end][..split].Trim() == key) { lines[end] = key + "=" + value; return; }
+            end++;
+        }
+        lines.Insert(end, key + "=" + value);
+    }
         private const string ConfigTemplate = 
             """
             [General]

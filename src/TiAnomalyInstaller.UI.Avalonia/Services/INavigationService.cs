@@ -6,6 +6,7 @@
 // ⠀
 
 using System;
+using System.Threading;
 using System.Threading.Tasks;
 using Avalonia.Controls;
 using Avalonia.Threading;
@@ -19,42 +20,47 @@ namespace TiAnomalyInstaller.UI.Avalonia.Services;
 
 public interface INavigationService
 {
-    void Setup(Frame frame);
-    Task RouteTo(Enums.PageType page);
+    void Setup(FAFrame frame);
+    Task RouteTo(Enums.PageType page, CancellationToken token = default);
 }
 
 public class NavigationService(
-    INavigationPageFactory factory,
+    IFANavigationPageFactory factory,
     ILogger<NavigationService> logger
 ): INavigationService {
-    private Frame? _frame;
+    private FAFrame? _frame;
     private Enums.PageType? _currentPage;
     
-    public void Setup(Frame frame)
+    public void Setup(FAFrame frame)
     {
+        if (ReferenceEquals(_frame, frame))
+            return;
+
         if (logger.IsEnabled(LogLevel.Information))
             logger.LogInformation("Setup Frame on NavigationService");
         
         _frame = frame;
+        _currentPage = null;
         _frame.NavigationPageFactory = factory;
     }
 
-    public async Task RouteTo(Enums.PageType page)
+    public async Task RouteTo(Enums.PageType page, CancellationToken token = default)
     {
-        if (_currentPage == page || _frame == null)
-            return;
-        
-        if (logger.IsEnabled(LogLevel.Information))
-            logger.LogInformation("Route from {old} to {new}", _currentPage, page);
-        
         await Dispatcher.UIThread.InvokeAsync(() => {
-            _frame.NavigateFromObject(page);
-            _currentPage = page; 
-        });
+            token.ThrowIfCancellationRequested();
+            if (_currentPage == page || _frame is not { } frame)
+                return;
+
+            if (logger.IsEnabled(LogLevel.Information))
+                logger.LogInformation("Route from {old} to {new}", _currentPage, page);
+
+            if (frame.NavigateFromObject(page))
+                _currentPage = page;
+        }, DispatcherPriority.Normal, token);
     }
 }
 
-public class NavigationPageFactory(IServiceProvider provider): INavigationPageFactory
+public class NavigationPageFactory(IServiceProvider provider): IFANavigationPageFactory
 {
     public Control GetPage(Type srcType)
     {

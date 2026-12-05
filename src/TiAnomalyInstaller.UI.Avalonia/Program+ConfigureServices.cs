@@ -6,16 +6,18 @@
 // ⠀
 
 using System;
+using TiAnomalyInstaller.Logic.Services.IO;
+using TiAnomalyInstaller.Logic.Orchestrators.Planning;
 using FluentAvalonia.UI.Controls;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Logging;
-using Serilog;
-using TiAnomalyInstaller.AppConstants;
 using TiAnomalyInstaller.Logic.Orchestrators;
 using TiAnomalyInstaller.Logic.Services;
+using TiAnomalyInstaller.Logic.Services.Paths;
+using TiAnomalyInstaller.Logic.Services.Processes;
 using TiAnomalyInstaller.Logic.Services.Providers;
 using TiAnomalyInstaller.Logic.Services.Services;
 using TiAnomalyInstaller.Logic.Services.Services.SevenZip;
+using TiAnomalyInstaller.Logic.Services.Validation;
 using TiAnomalyInstaller.UI.Avalonia.Services;
 using TiAnomalyInstaller.UI.Avalonia.UI.Pages;
 using TiAnomalyInstaller.UI.Avalonia.UI.Windows.Main;
@@ -28,22 +30,14 @@ namespace TiAnomalyInstaller.UI.Avalonia;
 
 public static partial class Program
 {
-    private static void ConfigureServices(IServiceCollection collection)
+    public static void ConfigureServices(IServiceCollection collection, string? installationRoot = null)
     {
-        // External
-        
-        Log.Logger = new LoggerConfiguration()
-            .Enrich
-            .FromLogContext()
-            .WriteTo
-            .File(Constants.Files.LogFileName, outputTemplate: Constants.Utils.LogFileOutputTemplate)
-            .CreateLogger();
-        
-        collection.AddLogging(builder => {
-            builder.AddSerilog(dispose: true);
-        });
+        var paths = new InstallationPaths(installationRoot ?? Environment.CurrentDirectory);
+        collection.AddSingleton<IInstallationPaths>(paths);
+        collection.AddSingleton<IInstallationPathPolicy>(new InstallationPathPolicy(paths));
+        collection.AddLogging();
 
-        collection.AddHttpClient("default", client => client.Timeout = TimeSpan.FromSeconds(5));
+        HttpClientRegistration.AddInstallerHttpClients(collection);
         
         // Internal
         collection.AddHostedService<AppService>();
@@ -51,16 +45,22 @@ public static partial class Program
         // Services
         collection.AddSingleton<IPlayOrchestrator, PlayOrchestrator>();
         collection.AddSingleton<IInstallOrchestrator, InstallOrchestrator>();
+        collection.AddSingleton<IInstallationPlanner, InstallationPlanner>();
+        collection.AddSingleton<IInstallationStateReader, InstallationStateReader>();
+        collection.AddSingleton<IRequiredSpaceEstimator, RequiredSpaceEstimator>();
+        collection.AddSingleton<IDiskSpaceProvider, DiskSpaceProvider>();
         collection.AddSingleton<IConfigService, ConfigService>();
+        collection.AddSingleton<IRemoteConfigValidator, RemoteConfigValidator>();
         collection.AddSingleton<IHashCheckerService, HashCheckerService>();
         collection.AddSingleton<IInMemoryStorageService, InMemoryStorageService>();
         collection.AddSingleton<ITransferService, TransferService>();
         collection.AddSingleton<IOrganizerService, OrganizerService>();
+        collection.AddSingleton<IProcessLauncher, SystemProcessLauncher>();
         collection.AddSingleton<IPlayingService, PlayingService>();
         collection.AddSingleton<IWatcherService, WatcherService>();
-        collection.AddSingleton<IStorageService, StorageService>(provider => 
-            new StorageService(Constants.StorageFolder, provider.GetRequiredService<ILogger<StorageService>>())
-        );
+        collection.AddSingleton<IStorageService, StorageService>();
+        collection.AddSingleton<IAtomicFileOperations, AtomicFileOperations>();
+        collection.AddSingleton<IAtomicFileWriter, AtomicFileWriter>();
         collection.AddSingleton<IInternetAvailabilityService, InternetAvailabilityService>();
         collection.AddSingleton<ISharpSevenZipExtractorFactory, SharpSevenZipExtractorFactory>();
         collection.AddSingleton<ISevenZipService, SevenZipService>();
@@ -73,22 +73,25 @@ public static partial class Program
         collection.AddSingleton<IUrlProvider, UrlProvider>();
         
         // UI
-        collection.AddSingleton<INavigationPageFactory, NavigationPageFactory>();
+        collection.AddSingleton<IFANavigationPageFactory, NavigationPageFactory>();
         collection.AddSingleton<INavigationService, NavigationService>();
         collection.AddSingleton<IDialogService, DialogService>();
+        collection.AddSingleton<IUiDispatcher, AvaloniaUiDispatcher>();
+        collection.AddSingleton<IProfileActivationService, ProfileActivationService>();
+        collection.AddSingleton<ProfileBackground>();
         
         collection.AddSingleton<App>();
         
         collection.AddSingleton<MainWindow>();
         collection.AddSingleton<MainWindowViewModel>();
         
-        collection.AddScoped<LoadingPage>();
-        collection.AddScoped<LoadingPageViewModel>();
+        collection.AddSingleton<LoadingPage>();
+        collection.AddSingleton<LoadingPageViewModel>();
         
-        collection.AddScoped<InitPage>();
-        collection.AddScoped<InitPageViewModel>();
+        collection.AddSingleton<InitPage>();
+        collection.AddSingleton<InitPageViewModel>();
         
-        collection.AddScoped<MainPage>();
-        collection.AddScoped<MainPageViewModel>();
+        collection.AddSingleton<MainPage>();
+        collection.AddSingleton<MainPageViewModel>();
     }
 }

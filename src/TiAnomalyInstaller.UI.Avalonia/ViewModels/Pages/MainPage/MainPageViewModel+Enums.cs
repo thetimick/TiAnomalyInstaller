@@ -9,6 +9,13 @@ namespace TiAnomalyInstaller.UI.Avalonia.ViewModels.Pages.MainPage;
 
 public partial class MainPageViewModel
 {
+    private enum MainPageOperation
+    {
+        Install,
+        Play,
+        Delete
+    }
+
     public enum MainPageViewModelType
     {
         None,

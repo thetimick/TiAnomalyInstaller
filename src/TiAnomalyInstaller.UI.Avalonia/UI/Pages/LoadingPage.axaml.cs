@@ -6,13 +6,15 @@
 // ⠀
 
 using Avalonia.Controls;
+using TiAnomalyInstaller.UI.Avalonia.ViewModels.Pages;
 
 namespace TiAnomalyInstaller.UI.Avalonia.UI.Pages;
 
 public partial class LoadingPage : UserControl
 {
-    public LoadingPage()
+    public LoadingPage(LoadingPageViewModel viewModel)
     {
         InitializeComponent();
+        DataContext = viewModel;
     }
 }

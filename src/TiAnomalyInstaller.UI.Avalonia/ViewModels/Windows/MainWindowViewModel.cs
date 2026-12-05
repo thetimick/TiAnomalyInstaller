@@ -6,106 +6,80 @@
 // ⠀
 
 using System;
-using System.IO;
-using System.Net.Http;
+using System.Threading;
 using System.Threading.Tasks;
+using Avalonia.Media;
 using CommunityToolkit.Mvvm.ComponentModel;
 using Microsoft.Extensions.Logging;
-using TiAnomalyInstaller.AppConstants;
 using TiAnomalyInstaller.Logic.Services;
-using TiAnomalyInstaller.Logic.Services.Entities;
 using TiAnomalyInstaller.UI.Avalonia.Components;
 using TiAnomalyInstaller.UI.Avalonia.Components.Interfaces;
 using TiAnomalyInstaller.UI.Avalonia.Extensions;
 using TiAnomalyInstaller.UI.Avalonia.Services;
+using TiAnomalyInstaller.UI.Avalonia.ViewModels.Pages;
 
 namespace TiAnomalyInstaller.UI.Avalonia.ViewModels.Windows;
 
-public partial class MainWindowViewModel(
-    INavigationService navigationService,
-    IStorageService storageService,
-    IConfigService configService,
-    IHashCheckerService hashCheckerService,
-    IInternetAvailabilityService internetAvailabilityService,
-    HttpClient client,
-    ILogger<MainWindowViewModel> logger
-): ObservableObject, ILoadable {
-    // ────────────────────────────────────────────────
-    // Methods
-    // ────────────────────────────────────────────────
-
-    public async Task LoadContentAsync()
-    {
-        var url = storageService.GetString(StorageServiceKey.ProfileUrl);
-        if (string.IsNullOrEmpty(url) || !url.IsValidUrl())
-        {
-            await navigationService.RouteTo(Enums.PageType.Init);
-            return;
-        }
-        
-        try
-        {
-            await navigationService.RouteTo(Enums.PageType.Loading);
-            
-            var config = await configService.ObtainRemoteConfigAsync(url, true);
-            await PreloadCustomBackgroundImageIfNeededAsync(config);
-
-            await Task.Delay(500);
-            await navigationService.RouteTo(Enums.PageType.Main);
-        }
-        catch(Exception ex)
-        {
-            await navigationService.RouteTo(Enums.PageType.Init);
-            
-            if (logger.IsEnabled(LogLevel.Error))
-                logger.LogError("{ex}", ex);
-        }
-    }
-}
-
-public partial class MainWindowViewModel
+public partial class MainWindowViewModel : ObservableObject, ILoadable, IDisposable
 {
-    private async Task PreloadCustomBackgroundImageIfNeededAsync(RemoteConfigEntity config)
+    private readonly INavigationService _navigationService;
+    private readonly IStorageService _storageService;
+    private readonly IProfileActivationService _profileActivationService;
+    private readonly ProfileBackground _background;
+    private readonly InitPageViewModel _initPage;
+    private readonly ILogger<MainWindowViewModel> _logger;
+
+    [ObservableProperty]
+    public partial IImage? BackgroundImage { get; private set; }
+
+    public MainWindowViewModel(
+        INavigationService navigationService,
+        IStorageService storageService,
+        IProfileActivationService profileActivationService,
+        ProfileBackground background,
+        InitPageViewModel initPage,
+        ILogger<MainWindowViewModel> logger)
     {
-        try
-        {
-            var fileName = Constants.Files.BackgroundFileName;
-            
-            // Если нет URL - используем зашитую картинку
-            if (config.Visual.BackgroundImage is not { } url)
-            {
-                if (File.Exists(fileName))
-                    File.Delete(fileName);
-                return;
-            }
-            
-            // Если файла нет - загружаем
-            if (!File.Exists(fileName))
-            {
-                await File.WriteAllBytesAsync(
-                    fileName,
-                    await client.GetByteArrayAsync(url)
-                );
-                return;
-            }
-            
-            // Если файл есть - сверяем хеш
-            
-            var bytes = await client.GetByteArrayAsync(url);
-            
-            // Совпадает
-            await using var stream = new MemoryStream(bytes);
-            if (await hashCheckerService.ComputeStreamHashAsync(stream) is { } hash && await hashCheckerService.OnFileAsync(fileName, hash)) 
-                return;
-            
-            // Не совпадает
-            File.Delete(fileName);
-            await File.WriteAllBytesAsync(fileName, bytes);
-        }
-        catch (Exception ex)
-        {
-            if (logger.IsEnabled(LogLevel.Error))
-                logger.LogError("{ex}", ex);
-        }
+        _navigationService = navigationService;
+        _storageService = storageService;
+        _profileActivationService = profileActivationService;
+        _background = background;
+        _initPage = initPage;
+        _logger = logger;
+
+        BackgroundImage = background.Image;
+        _background.ImageChanged += SetBackgroundImage;
     }
+
+    public async Task LoadContentAsync(CancellationToken token = default)
+    {
+        token.ThrowIfCancellationRequested();
+        var url = _storageService.GetString(StorageServiceKey.ProfileUrl);
+        if (url.IsValidUrl())
+        {
+            try
+            {
+                await _navigationService.RouteTo(Enums.PageType.Loading, token);
+                await _profileActivationService.ActivateAsync(url!, token);
+                return;
+            }
+            catch (OperationCanceledException) when (token.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Unable to activate the saved profile");
+            }
+        }
+
+        token.ThrowIfCancellationRequested();
+        if (!string.IsNullOrEmpty(url))
+            _initPage.ShowStartupError(url);
+        await _navigationService.RouteTo(Enums.PageType.Init, token);
+    }
+
+    private void SetBackgroundImage(IImage image) => BackgroundImage = image;
+
+    public void Dispose() => _background.ImageChanged -= SetBackgroundImage;
 }

@@ -4,17 +4,16 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
     xmlns:fluent="clr-namespace:FluentAvalonia.UI.Controls;assembly=FluentAvalonia"
-    xmlns:mainPage1="clr-namespace:TiAnomalyInstaller.UI.Avalonia.ViewModels.Pages.MainPage"
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
-    Title="TiAnomalyInstaller (v.0.1.1)"
+    xmlns:vm="clr-namespace:TiAnomalyInstaller.UI.Avalonia.ViewModels.Windows"
+    Title=""
     Width="1280"
     Height="720"
     d:DesignHeight="720"
     d:DesignWidth="1280"
-    x:DataType="mainPage1:MainPageViewModel"
+    x:DataType="vm:MainWindowViewModel"
     CanMaximize="False"
     CanResize="True"
-    ExtendClientAreaChromeHints="NoChrome"
     ExtendClientAreaToDecorationsHint="True"
     FontFamily="{StaticResource MontserratFont}"
     PointerPressed="OnPointerPressed"
@@ -25,9 +24,9 @@
         <Image
             Grid.Column="0"
             Grid.ColumnSpan="2"
-            Source="../../../Resources/Assets/background_720.jpg"
+            Source="{Binding BackgroundImage}"
             Stretch="UniformToFill" />
 
-        <fluent:Frame x:Name="MainFrame" Grid.Column="1" />
+        <fluent:FAFrame x:Name="MainFrame" Grid.Column="1" />
     </Grid>
 </Window>

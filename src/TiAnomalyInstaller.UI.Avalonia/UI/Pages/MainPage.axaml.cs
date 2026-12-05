@@ -12,18 +12,12 @@ namespace TiAnomalyInstaller.UI.Avalonia.UI.Pages;
 
 public partial class MainPage : UserControl
 {
-    // ─────────────── Props ───────────────
-    
-    private static MainPageViewModel ViewModel => Program
-        .GetRequiredService<MainPageViewModel>();
-    
-    // ─────────────── Lifecycle ───────────────
-    
-    public MainPage()
+    public MainPage(MainPageViewModel viewModel)
     {
         InitializeComponent();
         
-        DataContext = ViewModel;
-        Loaded += (_, _) => ViewModel.Loaded();
+        DataContext = viewModel;
+        Loaded += (_, _) => viewModel.Loaded();
+        Unloaded += (_, _) => viewModel.Unloaded();
     }
 }

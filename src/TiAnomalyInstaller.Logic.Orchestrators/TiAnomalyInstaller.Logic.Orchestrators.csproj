@@ -11,8 +11,8 @@
     </ItemGroup>
     
     <ItemGroup>
-      <PackageReference Include="Humanizer.Core" Version="3.0.1" />
-      <PackageReference Include="Humanizer.Core.ru" Version="3.0.1" />
+      <PackageReference Include="Humanizer.Core" Version="3.0.10" />
+      <PackageReference Include="Humanizer.Core.ru" Version="3.0.10" />
       <PackageReference Include="SemanticVersioning" Version="3.0.0" />
     </ItemGroup>
 </Project>
