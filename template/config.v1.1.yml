@@ -1,0 +1,45 @@
+# Пример схемы 1.1. Размеры иллюстративные: замените фактическими для своих архивов.
+schema_version: 1.1
+metadata:
+  title: ~ Template ~
+  profile: Default
+  latest_version: 1.1.0
+  base_version: 1.0.0
+visual:
+  background_image: null
+size:
+  download_bytes: 13519516678
+  install_bytes: 26446854973
+archives:
+  install:
+    - url: https://drive.google.com/file/d/1Cxky-WySUOS_wbyEgeFPHy2MC6KRJsAl/view?usp=sharing
+      file_name: archive_drive.7z
+      extract_to_folder: Vanilla
+      version: 1.0.0
+      download_bytes: 104857600
+      unpacked_bytes: 209715200
+      checksum:
+        algorithm: MD5
+        value: 457437597112F9D181795E2AA07FA660
+    - url: https://disk.yandex.ru/d/KxZEKMAOXPgcTA
+      file_name: archive_yandex.7z
+      extract_to_folder: Organizer
+      version: 1.0.0
+      download_bytes: 104857600
+      unpacked_bytes: 209715200
+      checksum:
+        algorithm: MD5
+        value: 9095AE2B6820A007A50A690CC04642C7
+  patch:
+    - url: https://github.com/thetimick/TiAnomalyInstaller/raw/refs/heads/main/template/archives/archive_direct.zip
+      file_name: archive_direct.zip
+      extract_to_folder: Vanilla
+      download_bytes: 10485760
+      unpacked_bytes: 20971520
+      patch:
+        from_version: 1.0.0
+        to_version: 1.1.0
+      checksum:
+        algorithm: MD5
+        value: 0D18F4229D69808590D1FDFA1DED780A
+

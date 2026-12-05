@@ -32,6 +32,7 @@ public sealed partial record RemoteConfigEntity
         public string Title { get; init; } = null!;
         public string Profile { get; init; } = null!;
         public string LatestVersion { get; init; } = null!;
+        public string? BaseVersion { get; init; }
     }
     
     public sealed record VisualEntity
@@ -72,6 +73,8 @@ public sealed partial record RemoteConfigEntity
         public string FileName { get; init; } = null!;
         public string ExtractToFolder { get; init; } = null!;
         public string? Version { get; init; }
+        public long? DownloadBytes { get; init; }
+        public long? UnpackedBytes { get; init; }
         public PatchInfoEntity? Patch { get; init; }
         public ChecksumEntity Checksum { get; init; } = null!;
     }

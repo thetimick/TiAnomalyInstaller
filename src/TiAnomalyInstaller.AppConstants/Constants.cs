@@ -21,7 +21,8 @@ public static class Constants
         
         public static readonly string BackgroundFileName = Path.Combine(StorageFolder, "background.image");
         public static readonly string LocalConfigFileName = Path.Combine(CurrentDirectory, Storage, "config.toml");
-        public static readonly string LogFileName = Path.Combine(CurrentDirectory, Storage, "log.txt");
+        public const string LogName = "log.txt";
+        public static readonly string LogFileName = Path.Combine(CurrentDirectory, Storage, LogName);
     }
 
     public static class Utils
@@ -43,4 +44,4 @@ public static class Constants
     public static readonly string OrganizerFolderName = Path.Combine(CurrentDirectory, Organizer);
     public static readonly string StorageFolder = Path.Combine(CurrentDirectory, Storage);
     public static readonly string StorageDownloadFolder = Path.Combine(StorageFolder, "download");
-} 
+}

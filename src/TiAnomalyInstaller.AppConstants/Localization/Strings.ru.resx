@@ -1,4 +1,4 @@
-﻿<?xml version="1.0" encoding="utf-8"?>
+<?xml version="1.0" encoding="utf-8"?>
 
 <root>
     <xsd:schema id="root" xmlns="" xmlns:xsd="http://www.w3.org/2001/XMLSchema" xmlns:msdata="urn:schemas-microsoft-com:xml-msdata">
@@ -110,4 +110,27 @@
     <data name="mw_additionally_create_shortcut" xml:space="preserve">
         <value>Добавить Ярлык</value>
     </data>
+    <data name="mw_progress_title_space_exact" xml:space="preserve"><value>Необходимо свободного места для выбранного плана: {0}</value></data>
+    <data name="mw_progress_title_space_legacy" xml:space="preserve"><value>Необходимо свободного места (оценка с запасом для схемы 1.0): {0}</value></data>
+    <data name="mw_progress_title_install_version" xml:space="preserve"><value>Доступна версия {0}. Свободное место будет проверено перед установкой.</value></data>
+    <data name="init_profile_url_placeholder" xml:space="preserve">
+        <value>Ссылка на профиль</value>
+    </data>
+    <data name="init_button_save" xml:space="preserve">
+        <value>Сохранить</value>
+    </data>
+    <data name="init_profile_loading" xml:space="preserve">
+        <value>Загрузка профиля…</value>
+    </data>
+    <data name="init_profile_activation_error" xml:space="preserve">
+        <value>Не удалось загрузить профиль. Проверьте ссылку и повторите попытку.</value>
+    </data>
+    <data name="startup_error_title" xml:space="preserve"><value>Не удалось запустить инсталлятор</value></data>
+    <data name="startup_error_details" xml:space="preserve"><value>Проверьте локальное хранилище и его резервную копию:
+{0}
+{1}
+
+{2}
+
+Исходные файлы сохранены. Восстановите корректную копию и запустите инсталлятор повторно.</value></data>
 </root>

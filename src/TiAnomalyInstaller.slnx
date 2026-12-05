@@ -1,5 +1,6 @@
 <Solution>
   <Folder Name="/Tests/">
+    <Project Path="TiAnomalyInstaller.Logic.Orchestrators.Tests/TiAnomalyInstaller.Logic.Orchestrators.Tests.csproj" />
     <Project Path="TiAnomalyInstaller.Logic.Services.Tests/TiAnomalyInstaller.Logic.Services.Tests.csproj" />
     <Project Path="TiAnomalyInstaller.UI.Avalonia.Tests/TiAnomalyInstaller.UI.Avalonia.Tests.csproj" />
   </Folder>

@@ -14,14 +14,15 @@ namespace TiAnomalyInstaller.Logic.Services.Providers;
 
 public interface IUrlProvider
 {
-    Task<string> ObtainUrl(string raw);
+    Task<string> ObtainUrl(string raw, CancellationToken token = default);
 }
 
 public partial class UrlProvider(HttpClient client, ILogger<UrlProvider> logger): IUrlProvider
 {
-    public async Task<string> ObtainUrl(string raw)
+    public async Task<string> ObtainUrl(string raw, CancellationToken token = default)
     {
-        if (await ObtainForYandexIfNeeded(raw) is { } yandexDirectUrl)
+        token.ThrowIfCancellationRequested();
+        if (await ObtainForYandexIfNeeded(raw, token) is { } yandexDirectUrl)
             return yandexDirectUrl;
         if (ObtainForGoogleIfNeeded(raw) is { } googleDirectUrl)
             return googleDirectUrl;
@@ -38,14 +39,14 @@ public partial class UrlProvider(HttpClient client, ILogger<UrlProvider> logger)
 
 public partial class UrlProvider
 {
-    private async Task<string?> ObtainForYandexIfNeeded(string raw)
+    private async Task<string?> ObtainForYandexIfNeeded(string raw, CancellationToken token)
     {
         if (!raw.Contains(Constants.Utils.YandexDiskDomain)) 
             return null;
         
         var resourceUrl = Constants.Utils.YandexDiskResourcesApi
             .Replace("<key>", Uri.EscapeDataString(raw));
-        var json = await client.GetStringAsync(resourceUrl);
+        var json = await client.GetStringAsync(resourceUrl, token);
         var doc = JsonSerializer.Deserialize<JsonElement>(json);
         var url = doc.TryGetProperty("href", out var href)
             ? href.GetString() ?? null

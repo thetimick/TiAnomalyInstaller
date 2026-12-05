@@ -11,6 +11,7 @@ using Downloader;
 using Microsoft.Extensions.Logging;
 using TiAnomalyInstaller.Logic.Services.Entities;
 using TiAnomalyInstaller.Logic.Services.Providers;
+using TiAnomalyInstaller.Logic.Services.Paths;
 using DownloadProgressChangedEventArgs = Downloader.DownloadProgressChangedEventArgs;
 
 namespace TiAnomalyInstaller.Logic.Services;
@@ -22,7 +23,7 @@ public interface IDownloaderService
     public Task CancelAsync();
 }
 
-public partial class DownloaderService: IDownloaderService
+public partial class DownloaderService: IDownloaderService, IDisposable
 {
     // Props
     
@@ -41,14 +42,17 @@ public partial class DownloaderService: IDownloaderService
     );
 
     private readonly IUrlProvider _urlProvider;
-    private readonly HttpClient _httpClient;
+    private readonly IInstallationPaths _paths;
+    private readonly IInstallationPathPolicy _pathPolicy;
 
     // LifeCycle
 
-    public DownloaderService(IUrlProvider urlProvider, HttpClient client, ILogger<DownloaderService> logger)
+    public DownloaderService(IUrlProvider urlProvider, ILogger<DownloaderService> logger,
+        IInstallationPaths paths, IInstallationPathPolicy pathPolicy)
     {
         _urlProvider = urlProvider;
-        _httpClient = client;
+        _paths = paths;
+        _pathPolicy = pathPolicy;
         
         _throttle = new ThrottleDispatcher(TimeSpan.FromSeconds(1));
         _service.DownloadProgressChanged += ServiceOnDownloadProgressChanged;
@@ -60,9 +64,26 @@ public partial class DownloaderService: IDownloaderService
     
     public async Task DownloadFileAsync(string rawUrl, string fileName, CancellationToken token)
     {
-        var url = await _urlProvider.ObtainUrl(rawUrl);
-        await _service.DownloadFileTaskAsync(url, fileName, token);
+        token.ThrowIfCancellationRequested();
+        try
+        {
+            var url = await _urlProvider.ObtainUrl(rawUrl, token);
+            token.ThrowIfCancellationRequested();
+            _pathPolicy.EnsureContained(_paths.Downloads, fileName);
+            Directory.CreateDirectory(_paths.Downloads);
+            await _service.DownloadFileTaskAsync(url, fileName, token);
+            token.ThrowIfCancellationRequested();
+        }
+        finally { Handler = null; }
+    }
+
+    public void Dispose()
+    {
         Handler = null;
+        _service.DownloadProgressChanged -= ServiceOnDownloadProgressChanged;
+        _service.DownloadFileCompleted -= ServiceOnDownloadFileCompleted;
+        _throttle.Dispose();
+        _service.Dispose();
     }
 
     public async Task CancelAsync()

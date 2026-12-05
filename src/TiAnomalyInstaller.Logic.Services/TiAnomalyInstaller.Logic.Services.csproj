@@ -13,6 +13,7 @@
       <PackageReference Include="Downloader" Version="7.1.0" />
       <PackageReference Include="Microsoft.Extensions.Hosting.Abstractions" Version="11.0.0" />
       <PackageReference Include="SharpSevenZip" Version="2.0.130" />
+      <PackageReference Include="SemanticVersioning" Version="3.0.0" />
       <PackageReference Include="YamlDotNet" Version="18.1.0" />
     </ItemGroup>
 

@@ -316,6 +316,7 @@
                         Content="{markup:SymbolIcon Symbol=Delete,
                                                     FontSize=14}"
                         CornerRadius="24"
+                        IsEnabled="{Binding IsDeleteButtonEnabled}"
                         Flyout="{StaticResource DeleteMenuFlyout}" />
                 </StackPanel>
 

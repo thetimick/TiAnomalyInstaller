@@ -25,7 +25,8 @@ TiAnomalyInstaller — настольный инсталлятор сборок 
 | `TiAnomalyInstaller.Logic.Orchestrators/` | Сценарии установки и запуска, события прогресса |
 | `TiAnomalyInstaller.UI.Avalonia/` | Представления `UI/`, ViewModel `ViewModels/`, ресурсы, навигация и диалоги |
 | `TiAnomalyInstaller.Logic.Services.Tests/` | Тесты сервисов: xUnit, FluentAssertions, NSubstitute, MockHttp |
-| `TiAnomalyInstaller.UI.Avalonia.Tests/` | Заготовка: пока нет тестовых исходников и ссылки на UI-проект |
+| `TiAnomalyInstaller.Logic.Orchestrators.Tests/` | Планирование, подготовка архивов, установка/repair и файловые отказы на временных данных |
+| `TiAnomalyInstaller.UI.Avalonia.Tests/` | Тесты ViewModel, HTTP-регистрации, DI и Avalonia headless lifecycle |
 
 Направление зависимостей: UI → Orchestrators → Services → AppConstants;
 UI также напрямую использует Services. Не добавляй зависимости логических слоёв от UI.
@@ -55,7 +56,7 @@ dotnet test src/TiAnomalyInstaller.Logic.Services.Tests/TiAnomalyInstaller.Logic
 `--no-build` используй после успешной сборки текущих исходников в той же конфигурации.
 Ошибки SDK, NuGet, доступа или сети сообщай отдельно от ошибок кода;
 не объявляй сборку или тесты успешными, если они не были выполнены.
-Успешный запуск пустого UI-проекта тестов не подтверждает корректность UI.
+Headless-тесты UI не заменяют ручную проверку затронутого экрана.
 
 ## Правила изменений
 
@@ -82,8 +83,9 @@ dotnet test src/TiAnomalyInstaller.Logic.Services.Tests/TiAnomalyInstaller.Logic
 
 ## Данные и проверка инсталлятора
 
-Пути в `Constants` основаны на `Environment.CurrentDirectory`, а не на каталоге
-исполняемого файла. Установка перемещает файлы, очистка рекурсивно удаляет
+Рабочие пути внедряются через `IInstallationPaths`; production фиксирует
+`Environment.CurrentDirectory` один раз при регистрации DI. Это не каталог
+исполняемого файла. Установка перемещает файлы, очистка удаляет
 `Vanilla/`, `Organizer/` и `Storage/download/` относительно этого каталога.
 
 - Не используй реальную установку, удаление игры или запуск Mod Organizer как
@@ -92,10 +94,15 @@ dotnet test src/TiAnomalyInstaller.Logic.Services.Tests/TiAnomalyInstaller.Logic
 - HTTP в тестах подменяй через MockHttp или существующие интерфейсы;
   не скачивай игровые архивы и не обращайся к публичным ссылкам из шаблона для unit-тестов.
 - Файловые тесты ограничивай созданным для теста временным каталогом и очищай
-  только его. Учитывай, что `Constants` кэширует текущую директорию в static readonly полях.
+  только его. Передавай тестовый корень в `InstallationPaths`; не меняй текущую директорию.
 - Рабочее локальное хранилище реализовано в `StorageService` как
   `Storage/storage.json`. Объявленная в `Constants.Files.LocalConfigFileName`
   строка `Storage/config.toml` сама по себе не означает использование TOML.
+- Маркер `InstallationIncomplete` блокирует запуск до успешного repair. Версия и
+  снятие маркера сохраняются вместе через `ApplyAndSave`; не заменяй это отдельными Set/Save.
+- Профили 1.0 остаются совместимыми; 1.1 добавляет base_version и размеры каждого
+  архива. Сверяй оба примера `template/config*.yml`. Оценка места 1.0 — общий верхний
+  предел, а 1.1 — выбранный план за вычетом только верифицированного download-кэша.
 - Не добавляй в Git пользовательское хранилище, логи, скачанные архивы, игровые
   файлы или секреты. Файлы в `template/` — отслеживаемые примеры, сохраняй их.
 

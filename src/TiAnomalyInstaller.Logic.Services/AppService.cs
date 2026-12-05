@@ -6,11 +6,13 @@
 // ⠀
 
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
 
 namespace TiAnomalyInstaller.Logic.Services;
 
 public class AppService(
-    IStorageService storageService
+    IStorageService storageService,
+    ILogger<AppService> logger
 ): IHostedService {
     public Task StartAsync(CancellationToken cancellationToken)
     {
@@ -19,7 +21,8 @@ public class AppService(
     
     public Task StopAsync(CancellationToken cancellationToken)
     {
-        storageService.Save();
+        try { storageService.Save(); }
+        catch (Exception ex) { logger.LogError(ex, "Could not save installer storage during shutdown"); throw; }
         return Task.CompletedTask;
     }
 }

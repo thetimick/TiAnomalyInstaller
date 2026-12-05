@@ -1,0 +1,13 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="clr-namespace:TiAnomalyInstaller.UI.Avalonia.ViewModels.Windows"
+        x:Class="TiAnomalyInstaller.UI.Avalonia.UI.Windows.Main.StartupErrorWindow"
+        x:DataType="vm:StartupErrorViewModel"
+        Title="{Binding Title}" Width="640" Height="340" WindowStartupLocation="CenterScreen">
+    <Grid Margin="24" RowDefinitions="*,Auto" RowSpacing="16">
+        <ScrollViewer Grid.Row="0">
+            <TextBlock Name="ErrorMessage" Text="{Binding Message}" TextWrapping="Wrap" />
+        </ScrollViewer>
+        <Button Grid.Row="1" HorizontalAlignment="Right" Content="{Binding CloseText}" Click="OnCloseClick" />
+    </Grid>
+</Window>
